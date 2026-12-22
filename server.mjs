@@ -15,6 +15,15 @@ import { nearHealth, nearConfigured } from "./src/near.mjs";
 
 const root = fileURLToPath(new URL("./public/", import.meta.url));
 const port = Number(process.env.PORT || 4173);
+// Local-only by construction: bind loopback by default. The Host header
+// is client-supplied and is NOT a security boundary or authentication;
+// it is kept below only as DNS-rebinding defense-in-depth. Binding a
+// non-loopback address is an explicit operator choice
+// (LANGVAULT_BIND_HOST) and requires real auth before public exposure —
+// e.g. behind a reverse proxy, loopback bind only limits who can reach
+// this process directly, it does not authenticate proxied users.
+const bindHost = process.env.LANGVAULT_BIND_HOST || "127.0.0.1";
+const loopbackBind = ["127.0.0.1", "::1", "localhost"].includes(bindHost);
 // Kill switch: live writes are OFF unless explicitly enabled, and no
 // live write routes exist yet regardless. Gates B-D need owner approval.
 const liveWritesEnabled = process.env.LANGVAULT_LIVE_WRITES_ENABLED === "true";
@@ -26,7 +35,7 @@ function rateLimited(req) {
   list.push(now); hits.set(key, list); return list.length > 60;
 }
 function hostAllowed(req) {
-  if (process.env.LANGVAULT_ALLOW_REMOTE_DEMO === "true") return true;
+  if (!loopbackBind) return true; // operator explicitly bound elsewhere; auth required, see above
   const host = String(req.headers.host || "").split(":")[0].toLowerCase();
   return ["localhost", "127.0.0.1", "::1", "[::1]"].includes(host);
 }
@@ -83,8 +92,10 @@ async function handleApi(req, res, url) {
     if (!agent) return sendJson(res, 404, { error: "unknown agent" });
     const payment = { recipient: body.recipient, amountUsd: body.amountUsd, note: body.note || "" };
     const verdict = checkPayment(agent.policy, payment, agent.spentTodayUsd);
-    if (verdict.allowed) applyAllowedDemoCheck(agent, payment.amountUsd);
+    // Audit first, fail closed: if the audit record cannot be written,
+    // the check is not applied or reported as successful.
     await audit({ actor: "demo-agent", agentId: agent.id, policyRevision: agent.policyRevision, request: { recipient: verdict.recipient, amountUsd: payment.amountUsd }, outcome: verdict.allowed ? "demo_check_allowed_counted" : "demo_check_blocked", reason: verdict.reasons.join(" ") || null });
+    if (verdict.allowed) applyAllowedDemoCheck(agent, payment.amountUsd);
     recordActivity({
       agentId: agent.id,
       type: verdict.allowed ? "payment_allowed" : "payment_blocked",
@@ -104,8 +115,8 @@ async function handleApi(req, res, url) {
       return sendJson(res, 400, { error: "invalid freeze schema" });
     const agent = getAgent(body.agentId);
     if (!agent) return sendJson(res, 404, { error: "unknown agent" });
-    agent.policy.frozen = body.frozen;
     await audit({ actor: "demo-owner", agentId: agent.id, policyRevision: agent.policyRevision, request: { frozen: body.frozen }, outcome: body.frozen ? "demo_freeze" : "demo_unfreeze", reason: "in-memory demo state only; not a provider freeze" });
+    agent.policy.frozen = body.frozen;
     recordActivity({
       agentId: agent.id,
       type: agent.policy.frozen ? "policy_frozen" : "policy_unfrozen",
@@ -120,7 +131,7 @@ async function handleApi(req, res, url) {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   try {
-    if (!hostAllowed(req)) return sendJson(res, 403, { error: "demo server is local-only; set LANGVAULT_ALLOW_REMOTE_DEMO=true only behind auth" });
+    if (!hostAllowed(req)) return sendJson(res, 403, { error: "demo server is local-only (loopback bind)" });
     if (req.method === "POST" && rateLimited(req)) return sendJson(res, 429, { error: "rate limit exceeded" });
     if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
 
@@ -138,14 +149,17 @@ const server = createServer(async (req, res) => {
     });
     res.end(data);
   } catch (err) {
-    if (url.pathname.startsWith("/api/")) return sendJson(res, err.status || 400, { error: err.status === 413 ? "request body too large" : "invalid request" });
+    if (url.pathname.startsWith("/api/")) {
+      if (err.code === "AUDIT_WRITE_FAILED") return sendJson(res, 500, { error: "audit log unavailable; action not applied" });
+      return sendJson(res, err.status || 400, { error: err.status === 413 ? "request body too large" : "invalid request" });
+    }
     res.writeHead(404, { "content-type": "text/plain" });
     res.end("not found");
   }
 });
 
-server.listen(port, () => {
-  console.log(`LangVault demo running at http://localhost:${port}`);
+server.listen(port, bindHost, () => {
+  console.log(`LangVault demo running at http://${bindHost}:${port} (bind: ${bindHost})`);
   console.log(
     nearConfigured()
       ? "NEAR partner key found in env (read-only whoami enabled)."

@@ -31,11 +31,22 @@ live money is the owner-signed provider policy, verified by read-back
   closed with `policy_not_ready` semantics.
 - DOM injection: frontend builds nodes with `textContent`; no
   `innerHTML` interpolation of dynamic values (grep-verified).
-- State-changing routes: local-only host check, 16 KiB body limit,
-  strict schema, rate limit, no CORS allowance. Authentication,
+- State-changing routes: the server binds loopback (`127.0.0.1`) by
+  default — that bind, not the client-supplied Host header, is the
+  local-only boundary (Host check kept only as DNS-rebinding
+  defense-in-depth; neither is authentication). Binding a non-loopback
+  address via `LANGVAULT_BIND_HOST` is an explicit operator choice:
+  behind a reverse proxy, loopback bind only limits direct access to
+  this process and does not authenticate proxied users. 16 KiB body
+  limit, strict schema, rate limit, no CORS allowance. Authentication,
   authorization and CSRF protection are REQUIRED before any public
   exposure; the demo freeze endpoint has no auth boundary and must
   not be exposed publicly.
+- Audit failure: payment checks and freeze/unfreeze write the demo
+  audit record before applying any state change; if the write fails
+  the API returns a generic 500 and applies nothing (fail closed,
+  tested in `test/server.test.mjs`). The log is a local demo record,
+  not tamper-proof and not a provider audit trail.
 - Daily-cap evasion in demo: allowed demo checks increment counted
   spend; cumulative/boundary/repeat tests cover this.
 - Provider/API unavailability: fail closed, label state unconfirmed,

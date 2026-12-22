@@ -74,9 +74,10 @@ status.
 | Feature | State | Evidence |
 |---|---|---|
 | Dashboard + demo agents/policies | Implemented (demo data) | `public/`, `src/store.mjs` |
-| Local policy preflight + cumulative demo accounting | Implemented, simulated | `src/policy.mjs`, `npm test` 10/10 |
+| Local policy preflight + cumulative demo accounting | Implemented, simulated | `src/policy.mjs`, `npm test` 13/13 |
 | DOM-injection-safe rendering | Implemented | no `innerHTML` in `public/app.js` (grep) |
-| Demo audit log (append-only JSONL, git-ignored `data/`) | Implemented (local demo) | `src/audit.mjs` |
+| Demo audit log (append-only JSONL, git-ignored `data/`; write failure fails closed — action not applied, HTTP 500) | Implemented (local demo) | `src/audit.mjs`, `test/server.test.mjs` |
+| Local-only demo server (binds `127.0.0.1` by default; Host header is not auth) | Implemented | `server.mjs`, `test/server.test.mjs` |
 | Live-write kill switch, default off | Implemented | `LANGVAULT_LIVE_WRITES_ENABLED=false` |
 | Partner-key read-only whoami check | Implemented; verified by owner setup | `src/near.mjs`, `/api/health` |
 | Provider-enforced policy | Not implemented | Gate C, owner signature + read-back |
