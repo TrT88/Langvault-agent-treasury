@@ -104,6 +104,23 @@ Run the policy tests:
 npm test
 ```
 
+## Deploy
+
+Any host that runs Node.js 24+ works; there is no build step.
+
+- Install: `npm install --omit=dev`
+- Start: `npm start` (runs `node server.mjs`)
+- Environment variables:
+  - `NEAR_INTENTS_AGENT_API_KEY` — partner API key from
+    [partners.near-intents.org](https://partners.near-intents.org/).
+    Backend only; set it in the host's secret store, never in the repo or
+    the browser. Without it the app runs in demo mode and `/api/health`
+    reports the NEAR connection as not configured.
+  - `PORT` — optional, defaults to `4173`. Most hosts inject this.
+- Health check: `GET /api/health`.
+- No database is required for the current skeleton; demo state is in memory
+  and resets on restart.
+
 ## Demo flow
 
 1. Open the dashboard. Two demo agents are shown with their policies; the
