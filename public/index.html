@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LangVault — Private payments for AI agent teams</title>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/logo.svg" alt="LangVault logo" width="44" height="44" />
+      <div>
+        <h1>LangVault</h1>
+        <p>Private payment assistant for AI agent teams</p>
+      </div>
+    </div>
+    <div class="owner-chip" id="ownerChip">Owner: …</div>
+  </header>
+
+  <div class="demo-banner" id="demoBanner">
+    DEMO MODE — sample data only. No live agent, no real funds, nothing is
+    submitted to NEAR yet. Live steps need the owner to sign an
+    agent-creation intent first.
+  </div>
+
+  <main class="grid">
+    <section class="card span2">
+      <h2>Agents &amp; spending policies</h2>
+      <p class="muted">
+        The owner signs each policy once. Agents can then pay inside those
+        rules through NEAR confidential intents — balances and payment
+        activity stay private, and the owner can freeze an agent at any time.
+      </p>
+      <div id="agents" class="agents"></div>
+    </section>
+
+    <section class="card">
+      <h2>New payment request</h2>
+      <form id="payForm">
+        <label>Agent
+          <select id="payAgent" required></select>
+        </label>
+        <label>Recipient (NEAR account)
+          <input id="payRecipient" placeholder="alice.near" required />
+        </label>
+        <label>Amount (USD)
+          <input id="payAmount" type="number" min="0" step="0.01" placeholder="12" required />
+        </label>
+        <label>Note
+          <input id="payNote" placeholder="Payment for completed task" />
+        </label>
+        <button type="submit">Check against policy</button>
+      </form>
+      <div id="payResult" class="result" hidden></div>
+      <p class="muted small">
+        Try $12 to alice.near (allowed) and $40 to alice.near (blocked by the
+        per-payment cap). This check is local demo logic mirroring the signed
+        policy; the live policy is enforced by the NEAR Intents Agent API.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>Connection</h2>
+      <div id="health" class="health">Checking…</div>
+      <h2 class="mt">Activity log</h2>
+      <ul id="activity" class="activity"></ul>
+    </section>
+  </main>
+
+  <footer>
+    LangVault · BNB Privacy Hackathon · NEAR Intents track ·
+    Owner signs the policy, agents pay inside it, amounts stay confidential.
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

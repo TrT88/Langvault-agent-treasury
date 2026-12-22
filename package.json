@@ -1,0 +1,17 @@
+{
+  "name": "langvault",
+  "version": "0.1.0",
+  "description": "LangVault \u2014 private payment assistant for AI agent teams on NEAR confidential intents",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@near-intents-agent-api/sdk": "^0.9.8"
+  }
+}
