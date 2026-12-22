@@ -15,6 +15,7 @@ const state = {
       name: "Payroll Agent (demo)",
       role: "Pays collaborators for completed tasks",
       status: "demo",
+      policyRevision: 1,
       balanceUsd: 42.5,
       spentTodayUsd: 12,
       policy: {
@@ -30,6 +31,7 @@ const state = {
       name: "Ops Agent (demo)",
       role: "Pays for tools and subscriptions",
       status: "demo",
+      policyRevision: 1,
       balanceUsd: 18.2,
       spentTodayUsd: 0,
       policy: {
@@ -82,4 +84,12 @@ export function recordActivity(entry) {
   };
   state.activity.unshift(item);
   return item;
+}
+
+// Demo accounting: an allowed local check counts toward today's demo
+// total so repeated requests cannot evade the cumulative cap. This is
+// not a payment and does not move funds.
+export function applyAllowedDemoCheck(agent, amountUsd) {
+  agent.spentTodayUsd = Math.round((agent.spentTodayUsd + amountUsd) * 1e6) / 1e6;
+  return agent.spentTodayUsd;
 }

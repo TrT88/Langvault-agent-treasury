@@ -23,11 +23,11 @@ policy the owner signs **once**:
 - per-payment cap and daily cap (USD),
 - an allowed-recipient list,
 - a freeze switch the owner can flip at any time,
-- a confidential balance, so amounts and payment activity stay private.
+- a confidential balance, intended to keep balances confidential rather than public (limits below).
 
 Inside those rules the agent pays on its own — no owner signature per payment,
 no public payroll. Outside those rules the payment is blocked before it runs.
-The owner keeps control; the agent keeps moving; competitors see nothing.
+The owner keeps control; the agent keeps moving; public on-chain payroll is avoided by design (see privacy limits below).
 
 ## How NEAR confidential intents are used
 
@@ -68,6 +68,28 @@ The dashboard shows the owner, each agent with its policy, a payment-request
 form that checks a payment against the policy (allowed vs blocked, with
 reasons), a freeze/unfreeze toggle, an activity log, and the NEAR connection
 status.
+
+## Feature evidence
+
+| Feature | State | Evidence |
+|---|---|---|
+| Dashboard + demo agents/policies | Implemented (demo data) | `public/`, `src/store.mjs` |
+| Local policy preflight + cumulative demo accounting | Implemented, simulated | `src/policy.mjs`, `npm test` 10/10 |
+| DOM-injection-safe rendering | Implemented | no `innerHTML` in `public/app.js` (grep) |
+| Demo audit log (append-only JSONL, git-ignored `data/`) | Implemented (local demo) | `src/audit.mjs` |
+| Live-write kill switch, default off | Implemented | `LANGVAULT_LIVE_WRITES_ENABLED=false` |
+| Partner-key read-only whoami check | Implemented; verified by owner setup | `src/near.mjs`, `/api/health` |
+| Provider-enforced policy | Not implemented | Gate C, owner signature + read-back |
+| Live agent, funding, payment, freeze | Not implemented | Gates C-D, owner approval required |
+| Privacy of confidential actions | Documented design, not verified live | `docs/PROVIDER-POLICY-MAPPING.md` |
+
+## Privacy limits
+
+LangVault does not claim that only the owner can see payment data.
+The backend and NEAR Intents provider process requests, and deposit/
+withdrawal edges, timing and account metadata may be visible to
+relevant parties. See `docs/PROVIDER-POLICY-MAPPING.md` and
+`docs/THREAT-MODEL.md`. Stronger claims wait for Gate D evidence.
 
 ## Current status
 

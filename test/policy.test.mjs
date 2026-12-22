@@ -42,3 +42,46 @@ test("blocks everything while frozen", () => {
   assert.equal(v.allowed, false);
   assert.match(v.reasons.join(" "), /frozen/);
 });
+
+import { applyAllowedDemoCheck } from "../src/store.mjs";
+
+test("cumulative demo checks count toward the daily cap", () => {
+  const agent = { spentTodayUsd: 12 };
+  for (const amountUsd of [25, 23]) {
+    const v = checkPayment(policy, { recipient: "alice.near", amountUsd }, agent.spentTodayUsd);
+    assert.equal(v.allowed, true);
+    applyAllowedDemoCheck(agent, amountUsd);
+  }
+  assert.equal(agent.spentTodayUsd, 60);
+  const over = checkPayment(policy, { recipient: "alice.near", amountUsd: 0.01 }, agent.spentTodayUsd);
+  assert.equal(over.allowed, false);
+});
+
+test("cap boundaries are inclusive", () => {
+  assert.equal(checkPayment(policy, { recipient: "alice.near", amountUsd: 25 }, 35).allowed, true);
+  assert.equal(checkPayment(policy, { recipient: "alice.near", amountUsd: 25.01 }, 0).allowed, false);
+});
+
+test("recipient normalization and invalid recipients", () => {
+  assert.equal(checkPayment(policy, { recipient: "  Alice.NEAR ", amountUsd: 5 }, 0).allowed, true);
+  for (const recipient of ["", "   ", "bad name", "-alice.near", "alice..near", "<script>"]) {
+    assert.equal(checkPayment(policy, { recipient, amountUsd: 5 }, 0).allowed, false, recipient);
+  }
+});
+
+test("malformed amounts fail closed", () => {
+  for (const amountUsd of [0, -1, NaN, Infinity, -Infinity, "12", null, undefined]) {
+    assert.equal(checkPayment(policy, { recipient: "alice.near", amountUsd }, 0).allowed, false, String(amountUsd));
+  }
+});
+
+test("repeated identical requests eventually hit the cap", () => {
+  const agent = { spentTodayUsd: 0 };
+  let allowed = 0;
+  for (let i = 0; i < 10; i++) {
+    const v = checkPayment(policy, { recipient: "bob.near", amountUsd: 10 }, agent.spentTodayUsd);
+    if (v.allowed) { allowed++; applyAllowedDemoCheck(agent, 10); }
+  }
+  assert.equal(allowed, 6);
+  assert.equal(agent.spentTodayUsd, 60);
+});

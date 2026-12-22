@@ -32,15 +32,13 @@ payments") · Owner: `nearformia.near`
 1. Open the dashboard: owner `nearformia.near`, agent with its signed policy
    (caps, recipient list, confidential balance).
 2. **Allowed payment:** agent pays a small amount (e.g. $1) to an allowed
-   recipient. Show it land in the activity log; note that the amount and
-   recipient are not public on-chain.
+   recipient. Show it land in the activity log; note the confidential-balance design and its documented limits; do not claim invisibility to the provider.
 3. **Blocked over-limit payment:** agent attempts a payment above the
    per-payment cap. LangVault blocks it before execution and shows the
    reason. Repeat with a recipient who is not on the allowed list.
 4. **Freeze:** owner flips the freeze switch; the next payment attempt is
    blocked. Unfreeze to restore.
-5. Close on the activity log: every attempt, allowed or blocked, is recorded
-   for the owner — and only the owner.
+5. Close on the activity log: every attempt, allowed or blocked, is recorded in the owner audit trail.
 
 Until the live agent exists, the same flow runs in clearly labelled demo
 mode with sample data (see README "Demo flow").
@@ -57,8 +55,7 @@ mode with sample data (see README "Demo flow").
   wallet or public payroll. Vietnamese command input is on the roadmap for
   local teams.
 - **Production readiness.** Official NEAR Intents Agent SDK, backend-only
-  partner key, owner keys never leave the owner's wallet, policy checks
-  covered by tests (5/5), deploy note in README (Node 24, env vars, health
+  partner key, owner keys never leave the owner's wallet, policy checks covered by tests (10/10 after Gate A), deploy note in README (Node 24, env vars, health
   check), dedicated owner account and small-amount testing because the
   Agent API beta is mainnet-only.
 
