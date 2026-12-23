@@ -48,16 +48,29 @@ test("demo server binds loopback only by default", async () => {
     assert.match(banner, /bind: 127\.0\.0\.1/);
     const ok = await fetch(`http://127.0.0.1:${port}/api/state`);
     assert.equal(ok.status, 200);
-    // A non-loopback interface address must refuse the connection:
-    // loopback bind, not the client-supplied Host header, is the boundary.
-    const external = Object.values(networkInterfaces()).flat()
-      .find((i) => i && i.family === "IPv4" && !i.internal);
-    if (external) {
-      await assert.rejects(
-        fetch(`http://${external.address}:${port}/api/state`, { signal: AbortSignal.timeout(3000) }),
-        "non-loopback interface must not reach the demo server"
-      );
-    }
+  } finally {
+    child.kill();
+  }
+});
+
+test("non-loopback interface cannot reach the demo server", async (t) => {
+  // A non-loopback interface address must refuse the connection:
+  // loopback bind, not the client-supplied Host header, is the boundary.
+  // Without such an interface this check cannot run: report an explicit
+  // SKIP instead of silently passing as if external reachability was tested.
+  const external = Object.values(networkInterfaces()).flat()
+    .find((i) => i && i.family === "IPv4" && !i.internal);
+  if (!external) {
+    t.skip("no non-loopback IPv4 interface in this environment; external-interface assertion NOT run");
+    return;
+  }
+  t.diagnostic(`external-interface assertion running against ${external.address}`);
+  const { child, port } = await startServer();
+  try {
+    await assert.rejects(
+      fetch(`http://${external.address}:${port}/api/state`, { signal: AbortSignal.timeout(3000) }),
+      "non-loopback interface must not reach the demo server"
+    );
   } finally {
     child.kill();
   }
