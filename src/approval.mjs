@@ -32,6 +32,10 @@ export function canonical(v, seen = new Set()) {
   }
   if (Array.isArray(v)) {
     if (seen.has(v)) throw new TypeError("circular");
+    // R2: reject sparse arrays, extra/symbol/non-enumerable properties —
+    // they would otherwise vanish from canonical form and collide.
+    if (Object.getOwnPropertySymbols(v).length || Object.keys(v).length !== v.length
+      || Object.getOwnPropertyNames(v).length !== v.length + 1) throw new TypeError("sparse_or_extra_array_props");
     seen.add(v);
     const out = "[" + v.map(x => canonical(x, seen)).join(",") + "]";
     seen.delete(v);
@@ -39,6 +43,8 @@ export function canonical(v, seen = new Set()) {
   }
   if (isPlain(v)) {
     if (seen.has(v)) throw new TypeError("circular");
+    if (Object.getOwnPropertySymbols(v).length
+      || Object.getOwnPropertyNames(v).length !== Object.keys(v).length) throw new TypeError("symbol_or_hidden_keys");
     seen.add(v);
     const out = "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + canonical(v[k], seen)).join(",") + "}";
     seen.delete(v);
@@ -96,7 +102,9 @@ export class ApprovalLedger {
   // integrityKey (>=16 bytes) authenticates the whole stored state with
   // HMAC-SHA256; publicKey verifies the approver Ed25519 signature both at
   // intake and again at executor claim. Test keys only in this prototype.
-  constructor(path, { approverIds, publicKey, integrityKey, lockTimeoutMs = 10000 } = {}) {
+  constructor(path, { approverIds, publicKey, integrityKey, lockTimeoutMs = 10000, syncDir } = {}) {
+    if (syncDir !== undefined && typeof syncDir !== "function") throw new TypeError("bad_syncDir");
+    this.syncDir = syncDir; // test seam for R1 failure injection
     if (typeof path !== "string" || !path) throw new TypeError("path_required");
     if (!Array.isArray(approverIds) || approverIds.length === 0) throw new TypeError("approverIds_required");
     this.approverIds = new Set(approverIds.map(normUserId));
@@ -148,7 +156,13 @@ export class ApprovalLedger {
       await unlink(tmp).catch(() => {});
       throw new LedgerError("storage_error");
     }
-    try { const dh = await open(dirname(this.path), "r"); await dh.sync(); await dh.close(); } catch {}
+    // R1: directory fsync failure is fail-closed, never swallowed.
+    // Rename already landed, so state stays consume-once consistent;
+    // caller gets BLOCK/storage_error instead of a false durable ALLOW.
+    try {
+      if (this.syncDir) await this.syncDir(dirname(this.path));
+      else { const dh = await open(dirname(this.path), "r"); try { await dh.sync(); } finally { await dh.close(); } }
+    } catch { throw new LedgerError("storage_error"); }
   }
   // Inter-process single-writer lock: O_EXCL lockfile, fail-closed on
   // timeout (BLOCK, never ALLOW). A crashed holder wedges the ledger
