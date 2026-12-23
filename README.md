@@ -74,7 +74,7 @@ status.
 | Feature | State | Evidence |
 |---|---|---|
 | Dashboard + demo agents/policies | Implemented (demo data) | `public/`, `src/store.mjs` |
-| Local policy preflight + cumulative demo accounting | Implemented, simulated | `src/policy.mjs`, `npm test` 13/13 |
+| Local policy preflight + cumulative demo accounting | Implemented, simulated | `src/policy.mjs`, `npm test` |
 | DOM-injection-safe rendering | Implemented | no `innerHTML` in `public/app.js` (grep) |
 | Demo audit log (append-only JSONL, git-ignored `data/`; write failure fails closed — action not applied, HTTP 500) | Implemented (local demo) | `src/audit.mjs`, `test/server.test.mjs` |
 | Local-only demo server (binds `127.0.0.1` by default; Host header is not auth) | Implemented | `server.mjs`, `test/server.test.mjs` |
@@ -121,11 +121,16 @@ npm start              # http://localhost:4173
 Without a key the app still runs in demo mode; `/api/health` reports the
 NEAR connection as not configured instead of failing.
 
-Run the policy tests:
+Run the tests:
 
 ```sh
 npm test
 ```
+
+The external-interface loopback check needs a non-loopback IPv4 interface:
+when one exists the test output names the address it probed; when none
+exists that test reports an explicit SKIP and external reachability was
+not verified in that environment.
 
 ## Deploy
 
