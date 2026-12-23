@@ -192,3 +192,34 @@ test("B3 malformed callbacks BLOCK without throwing", async () => {
   assert.throws(() => canonical(circ), TypeError);
 });
 test("SKIP external Telegram production (not exercised)", { skip: "no production Telegram in isolated scope" }, () => {});
+
+// R1: directory-fsync failure must fail closed (BLOCK), never swallowed.
+test("R1 directory fsync failure BLOCKs, no ALLOW side effect", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "lv-approval-"));
+  const path = join(dir, "ledger.json");
+  const ok = new ApprovalLedger(path, opts()); const c = cb(); const spy = fakeExecutor();
+  assert.equal((await ok.recordCallback(c, NOW)).status, "RECORDED");
+  const failing = new ApprovalLedger(path, { ...opts(), syncDir: async () => { throw new Error("EIO injected"); } });
+  const r = await failing.claimForExecution({ decision_id: "dec-1", command: c.command, scope: "demo" }, NOW);
+  spy.execute(r);
+  assert.equal(r.status, "BLOCK"); assert.equal(r.reason, "storage_error");
+  assert.deepEqual(spy.calls, []);
+  // Claim landed before fsync failed: retry is already_claimed, never a second ALLOW.
+  const retry = await ok.claimForExecution({ decision_id: "dec-1", command: c.command, scope: "demo" }, NOW);
+  assert.equal(retry.status, "BLOCK");
+});
+
+// R2: sparse arrays / symbol keys / hidden props rejected, no collisions.
+test("R2 canonical rejects sparse arrays and symbol/hidden keys", async () => {
+  assert.throws(() => canonical([,]), TypeError);
+  assert.throws(() => canonical([1, , 3]), TypeError);
+  assert.throws(() => canonical({ [Symbol("s")]: 1, a: 2 }), TypeError);
+  assert.throws(() => canonical(Object.assign([1], { extra: 2 })), TypeError);
+  const hidden = { a: 1 }; Object.defineProperty(hidden, "b", { value: 2 });
+  assert.throws(() => canonical(hidden), TypeError);
+  // Collision pairs that previously canonicalized identically now throw:
+  assert.notEqual(canonical([null]), canonical([0]));
+  const { ledger } = await setup();
+  const good = cb(); const sparseCmd = { command_id: "cmd-1", items: [,] };
+  assert.equal((await ledger.recordCallback({ ...good, command: sparseCmd }, NOW)).status, "BLOCK");
+});
