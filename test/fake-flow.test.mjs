@@ -205,3 +205,95 @@ test("concurrent taps and concurrent executes: at most one record/effect", async
 });
 
 test("SKIP external Telegram production (not exercised)", { skip: "no production Telegram in fake-only scope" }, () => {});
+
+test("residual1: evidence full at tap BLOCKs before signer/ledger, update not consumed", async () => {
+  const { flow, executor } = await setup({ flow: { maxEvidence: 1 } });
+  const p = await flow.createPending(pendingArgs(), NOW);
+  assert.equal(p.status, "PENDING");
+  const r = await flow.handleUpdate(upd(p), NOW);
+  assert.equal(r.status, "BLOCK"); assert.equal(r.reason, "evidence_full");
+  const retry = await flow.handleUpdate(upd(p), NOW);
+  assert.equal(retry.status, "BLOCK"); assert.equal(retry.reason, "evidence_full"); // not DUPLICATE
+  assert.equal(executor.effects.length, 0);
+  const v = await flow.verifyEvidence();
+  assert.equal(v.status, "OK"); assert.equal(v.entries, 1);
+});
+
+test("residual1: evidence full at execute/revoke BLOCKs, claim not consumed", async () => {
+  const over = { flow: { maxEvidence: 2 } };
+  const s = await setup(over);
+  const p = await s.flow.createPending(pendingArgs(), NOW);
+  assert.equal((await s.flow.handleUpdate(upd(p), NOW)).status, "RECORDED");
+  const rv = await s.flow.revoke(p.decision_id, NOW);
+  assert.equal(rv.status, "BLOCK"); assert.equal(rv.reason, "evidence_full");
+  const ex = await s.flow.executeApproved({ decision_id: p.decision_id, command: CMD, scope: "demo" }, NOW);
+  assert.equal(ex.status, "BLOCK"); assert.equal(ex.reason, "evidence_full");
+  assert.equal(s.executor.effects.length, 0);
+  over.flow.maxEvidence = 10; // operator raises bound; claim was never consumed
+  const again = s.mk();
+  assert.equal((await again.flow.executeApproved({ decision_id: p.decision_id, command: CMD, scope: "demo" }, NOW)).status, "DONE");
+  assert.equal(again.executor.effects.length, 1);
+});
+
+test("residual2: decisionStatus throw after claim -> OUTCOME_UNKNOWN, reconcile opens", async () => {
+  const { flow, ledger, executor } = await setup();
+  const p = await flow.createPending(pendingArgs(), NOW);
+  await flow.handleUpdate(upd(p), NOW);
+  ledger.decisionStatus = async () => { throw new Error("boom"); };
+  const r = await flow.executeApproved({ decision_id: p.decision_id, command: CMD, scope: "demo" }, NOW);
+  assert.equal(r.status, "OUTCOME_UNKNOWN");
+  assert.equal(executor.effects.length, 0);
+  assert.equal((await flow.executeApproved({ decision_id: p.decision_id, command: CMD, scope: "demo" }, NOW)).status, "BLOCK");
+  assert.equal((await flow.reconcileOutcome(p.decision_id, "not_done", NOW)).status, "BLOCKED_FINAL");
+});
+
+test("residual2: crash after claim (already_claimed, no outcome) -> OUTCOME_UNKNOWN + reconcile", async () => {
+  const { flow, ledger, executor } = await setup();
+  const p = await flow.createPending(pendingArgs(), NOW);
+  await flow.handleUpdate(upd(p), NOW);
+  // Simulate crash after the ledger claim was consumed, before any outcome.
+  assert.equal((await ledger.claimForExecution({ decision_id: p.decision_id, command: CMD, scope: "demo" }, NOW)).status, "ALLOW");
+  const r = await flow.executeApproved({ decision_id: p.decision_id, command: CMD, scope: "demo" }, NOW);
+  assert.equal(r.status, "OUTCOME_UNKNOWN");
+  assert.equal(executor.effects.length, 0);
+  assert.equal((await flow.reconcileOutcome(p.decision_id, "done", NOW)).status, "DONE");
+  assert.equal((await flow.executeApproved({ decision_id: p.decision_id, command: CMD, scope: "demo" }, NOW)).status, "BLOCK");
+  assert.equal(executor.effects.length, 0);
+});
+
+test("residual3: strict command schema + WYSIWYS summary shows every field", async () => {
+  const { flow } = await setup();
+  const good = { command_id: "cmd-9", action: "demo", amount: 2.5, recipient: "alice.near", asset: "NEAR" };
+  const p = await flow.createPending(pendingArgs({ command: good }), NOW);
+  assert.equal(p.status, "PENDING");
+  for (const frag of ["cmd-9", "demo", "amount=2.5", "recipient=alice.near", "asset=NEAR", "scope=demo"])
+    assert.ok(p.summary.includes(frag), `summary missing ${frag}: ${p.summary}`);
+  assert.ok(!p.summary.includes("[object Object]"));
+  for (const bad of [
+    { ...CMD, amount: { value: 1 } }, { ...CMD, amount: "1" }, { ...CMD, amount: -1 },
+    { ...CMD, amount: NaN }, { ...CMD, recipient: "bad name" }, { ...CMD, recipient: 42 },
+    { ...CMD, hidden_field: "x" }, { ...CMD, action: "demo\namount=0" }, { ...CMD, action: "" },
+    { command_id: "cmd-1" }, { action: "demo" },
+  ]) {
+    const r = await flow.createPending(pendingArgs({ command: bad }), NOW);
+    assert.equal(r.status, "BLOCK", JSON.stringify(bad));
+  }
+});
+
+test("residual4: revoke after DONE BLOCKs; pending/updates bounded", async () => {
+  const { flow } = await setup();
+  const p = await flow.createPending(pendingArgs(), NOW);
+  await flow.handleUpdate(upd(p), NOW);
+  assert.equal((await flow.executeApproved({ decision_id: p.decision_id, command: CMD, scope: "demo" }, NOW)).status, "DONE");
+  const rv = await flow.revoke(p.decision_id, NOW);
+  assert.equal(rv.status, "BLOCK"); assert.equal(rv.reason, "already_done");
+
+  const s2 = await setup({ flow: { maxPending: 1, maxUpdates: 1 } });
+  const p2 = await s2.flow.createPending(pendingArgs(), NOW);
+  assert.equal(p2.status, "PENDING");
+  const full = await s2.flow.createPending(pendingArgs({ command: { ...CMD, command_id: "cmd-2" } }), NOW);
+  assert.equal(full.status, "BLOCK"); assert.equal(full.reason, "pending_full");
+  assert.equal((await s2.flow.handleUpdate(upd(p2), NOW)).status, "RECORDED");
+  const u2 = await s2.flow.handleUpdate(upd(p2, "reject", { update_id: 2, id: "cbq-2" }), NOW);
+  assert.equal(u2.status, "BLOCK"); assert.equal(u2.reason, "updates_full");
+});
