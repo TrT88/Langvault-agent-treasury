@@ -1,7 +1,8 @@
 // Telegram Approval -> Ledger -> Executor: approval-CORE PROTOTYPE only.
 // Fake callbacks + test Ed25519 keys + temp durable storage in tests.
 // No production Telegram adapter, no AI2, no live executor/handoff.
-// Integration is a separate phase after core review + Sếp approval (B4).
+// Fake-only flow wiring lives in src/fake-flow.mjs (offline, test keys);
+// production integration is a separate phase after Sếp approval (B4).
 import { createHash, createHmac, randomBytes, timingSafeEqual, verify as cryptoVerify } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -55,8 +56,9 @@ export function canonical(v, seen = new Set()) {
 export const sha256 = s => createHash("sha256").update(s).digest("hex");
 export const contentHash = command => sha256(canonical(command));
 // Length-prefixed encoding: unambiguous, no delimiter collisions.
+export const SIGNING_DOMAIN = "langvault-approval-v1";
 export function signingPayload(d) {
-  const fields = [d.decision_id, d.command_id, d.content_hash, String(d.approver_id), d.scope, d.decision, String(d.expires_at)];
+  const fields = [SIGNING_DOMAIN, d.decision_id, d.command_id, d.content_hash, String(d.approver_id), d.scope, d.decision, String(d.expires_at)];
   return Buffer.concat(fields.map(f => { const b = Buffer.from(String(f)); const len = Buffer.alloc(4); len.writeUInt32BE(b.length); return Buffer.concat([len, b]); }));
 }
 
@@ -275,6 +277,18 @@ export class ApprovalLedger {
       state.evidence.push({ at: now, kind: "executor_claim", decision_id, command_id: d.command_id });
       await this.save(state);
       return { status: "ALLOW", decision_id, command_id: d.command_id };
+    });
+  }
+  // Read-only status for the executor's pre-effect re-check (revoke/expire
+  // between claim and effect). Fail-closed like every other boundary.
+  async decisionStatus(decision_id) {
+    return this.guarded(async () => {
+      if (!validId(decision_id)) return block("malformed_input");
+      const state = await this.load();
+      const rec = Object.hasOwn(state.decisions, decision_id) ? state.decisions[decision_id] : null;
+      if (!rec) return block("no_approval");
+      return { status: "OK", decision: rec.decision, revoked: rec.revoked === true,
+        expires_at: rec.expires_at, claimed: Object.hasOwn(state.claims, decision_id) };
     });
   }
 }
